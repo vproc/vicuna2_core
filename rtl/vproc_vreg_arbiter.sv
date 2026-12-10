@@ -8,16 +8,16 @@ module vproc_vreg_arbiter
         parameter int unsigned                        NUM_PORTS_WR = 1
     )(
 
-        input  logic                            clk_i,
-        input  logic                            rst_ni,
+        input  logic                                                 clk_i,
+        input  logic                                                rst_ni,
 
         //add new entries when instruction is dispatched (max one per cycle)
-        input  logic                            set_i,
-        input  logic[ID_W-1:0]                  set_id_i,
+        input  logic                                                 set_i,
+        input  logic[ID_W-1:0]                                    set_id_i,
 
-        //clear entry when instruction is completed (max one per cycle)
-        input  logic                            clear_i,
-        input  logic[ID_W-1:0]                  clear_id_i,
+        //clear entry when instruction is completed (Max one PER PIPELINE)
+        input  logic[REQUESTORS-1:0]                               clear_i,
+        input  logic[REQUESTORS-1:0][ID_W-1:0]                  clear_id_i,
 
         //Read Arbiter Interface
         input  logic[REQUESTORS-1:0][NUM_PORTS_RD-1:0]            rd_req_i,
@@ -45,6 +45,12 @@ module vproc_vreg_arbiter
     //keep track of how many instructions have completed that are not the oldest (in case of out of order completion to keep age counts constant)
     logic[ID_W-1:0] completed_d, completed_q;
 
+    //Possible for multiple clears in a single cycle.  Need to know how many occur
+    logic clear_any;
+    logic[REQUESTORS:0] clear_cnt;
+
+    assign clear_any = |clear_i;
+
     always_ff @(posedge clk_i) begin
         if (~rst_ni) begin
             state_q <= '0;
@@ -59,22 +65,33 @@ module vproc_vreg_arbiter
 
     //Outstanding and Completed counter logic
     always_comb begin
-        if (set_i & clear_i) begin
-            outstanding_d = outstanding_q - completed_q;
+        if (set_i & clear_any) begin
+            outstanding_d = outstanding_q - (clear_cnt - 1);
         end else if (set_i) begin
             outstanding_d = outstanding_q + 1;
-        end else if (clear_i) begin
-            outstanding_d = outstanding_q - 1 - completed_q;
+        end else if (clear_any) begin
+            outstanding_d = outstanding_q - clear_cnt;
         end else begin
             outstanding_d = outstanding_q;
         end
     end
 
+    logic[REQUESTORS-1:0] oldest_cleared;
     always_comb begin
-        if (!(state_q[clear_id_i] == '0) & clear_i) begin //If cleared instruction was not the oldest one, increment
-            completed_d = completed_q + 1;
-        end else begin
-            completed_d = completed_q;
+        oldest_cleared = '0;
+        foreach(clear_i[idx]) begin
+            if ((state_q[clear_id_i[idx]] == '0) & clear_i[idx]) begin //If cleared was the oldest one, mark
+                oldest_cleared[idx] = 1'b1;
+            end
+        end
+    end
+
+    always_comb begin
+        completed_d = completed_q;
+        if (|oldest_cleared) begin  //if oldest was cleared, no more outstanding requests
+            completed_d = '0;
+        end else if (|clear_i) begin //If cleared instruction was not the oldest one, increment by total completed
+            completed_d = completed_q + clear_cnt;
         end
     end
 
@@ -83,9 +100,9 @@ module vproc_vreg_arbiter
         for (genvar i = 0; i < ID_W**2; i++) begin  //This condition is fine when ID_W is manually set, not inferred?
             always_comb begin
             if ((i == set_id_i) & set_i) begin //Setting a new value takes precedence for a cell.
-                state_d[i] = clear_i ? outstanding_q - 1 : outstanding_q; //if also clearing a cell this cycle, set to outstanding - 1
-            end else if (clear_i) begin
-                state_d[i] = state_q[i] - completed_q - 1;
+                state_d[i] = clear_any ? outstanding_q - clear_cnt : outstanding_q; //if also clearing a cell this cycle, set to outstanding - 1
+            end else if (clear_any) begin
+                state_d[i] = state_q[i] - clear_cnt;
             end else begin
                 state_d[i] = state_q[i];
             end
@@ -151,5 +168,13 @@ module vproc_vreg_arbiter
         end
     end
     endgenerate
+
+    //Count the number of cleared entries
+    always_comb begin
+        clear_cnt = '0;  
+        foreach(clear_i[idx]) begin
+            clear_cnt += clear_i[idx];
+        end
+    end
 
 endmodule

@@ -958,19 +958,6 @@ module vproc_core import vproc_pkg::*, obi_pkg::*; #(
     logic arb_set_i;
     assign arb_set_i = |(pipe_instr_valid & pipe_instr_ready); //on sucessful dispatch
 
-    logic arb_clear_i;
-    logic [XIF_ID_W-1:0] arb_clear_id_i;
-    assign arb_clear_i = |instr_complete_valid;
-    //generate
-        always_comb begin
-            arb_clear_id_i = '0;
-            for (integer i = 0; i < PIPE_CNT; i++) begin
-                if (instr_complete_valid[i]) begin
-                    arb_clear_id_i = instr_complete_id[i];
-                end
-            end
-        end
-    //endgenerate
 
     logic[PIPE_CNT-1:0][VPORT_RD_CNT-1:0]             arb_rd_req_i;
     logic[PIPE_CNT-1:0][XIF_ID_W-1:0]                 arb_rd_req_id_i;
@@ -1002,9 +989,9 @@ module vproc_core import vproc_pkg::*, obi_pkg::*; #(
         .set_i(arb_set_i),
         .set_id_i(pipe_instr_data.pipe_id), //Use the pipeline ID for arbitration, NOT XIF ID
 
-        //clear entry when instruction is completed (max one per cycle)
-        .clear_i(arb_clear_i),  //TODO: Confirm only one instruction is capable of signalling complete at once
-        .clear_id_i(arb_clear_id_i),
+        //clear entry when instruction is completed (maximum is 1 per PIPELINE)
+        .clear_i(instr_complete_valid),  
+        .clear_id_i(instr_complete_id),
 
         //Arbiter Interfaces
         .rd_req_i(arb_rd_req_i),
