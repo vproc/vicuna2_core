@@ -111,9 +111,26 @@ module vreg_shift_register
                     ctrl_d.shifts_remaining = ctrl_q.shifts_remaining - 1; //Only shift if vector functional unit is ready
                 end else if (ctrl_q.shifts_remaining == 0 & (vfu_ready_i | !ctrl_q.valid_data)) begin
                     if ((ctrl_q.vreg_reads_remaining == 0) & (ctrl_q.repeats_remaining == 0)) begin //if all reads complete, return to idle
-                        state_d = IDLE;
                         finished_o = 1'b1;
-                        ctrl_d.valid_data = 1'b0; 
+                        ctrl_d.valid_data = 1'b0;
+                        //If valid instruction is dispatched, latch and stay in VREG_SHIFT
+                        if (pipe_in_valid_i) begin
+                            state_d = VREG_SHIFT;
+                            ctrl_d.shifts_remaining = '0;
+                            ctrl_d.current_vreg = operand_vaddr_base_i;
+                            ctrl_d.base_vreg = operand_vaddr_base_i;
+                            ctrl_d.eew = operand_eew_i;
+                            ctrl_d.valid_data = 1'b0;
+                            ctrl_d.shift_rate = operand_shift_rate_i;
+                            ctrl_d.sign = operand_sign_i;
+                            ctrl_d.dest_emul = operand_emul_i;
+                            ctrl_d.vreg_reads_remaining = operand_regs_i;
+                            ctrl_d.total_reads = operand_regs_i;
+                            ctrl_d.repeats_remaining = repeats_i;
+                            ctrl_d.frac = operand_frac_i;
+                        end else begin
+                            state_d = IDLE;
+                        end
                     end else begin
                         vreg_rd_req_o = !use_xval_i; //only issue read if using vector arg
                         if (vreg_rd_gnt_i | use_xval_i) begin //On successful load, set shift counter
@@ -370,9 +387,23 @@ module mask_reg_shift_register
                     ctrl_d.shifts_remaining = ctrl_q.shifts_remaining - 1; //Only shift if vector functional unit is ready
                 end
                 if (ctrl_q.shifts_remaining == 0 && vfu_ready_i && ctrl_q.repeats_remaining == 0) begin
-                    state_d = IDLE;
                     finished_o = 1'b1;
-                    ctrl_d.valid_data = 1'b0; 
+                    ctrl_d.valid_data = 1'b0;
+                    //If valid instruction is dispatched, latch and stay in VREG_SHIFT
+                    if (pipe_in_valid_i) begin
+                        ctrl_d.eew = dest_eew_i;
+                        ctrl_d.emul = dest_emul_i;
+                        ctrl_d.valid_data = 1'b0;
+                        ctrl_d.masked     = masked_i;
+                        ctrl_d.shift_rate = dest_shift_rate_i;
+                        ctrl_d.repeats_remaining = repeats_i;
+                        ctrl_d.vl = vl_i;
+                        ctrl_d.vl_0 = vl_0_i;
+                        ctrl_d.shifts_remaining = '0;
+                        ctrl_d.frac = dest_frac_i;
+                    end else begin
+                        state_d = IDLE;
+                    end
                 end else begin
                     if ((vreg_rd_gnt_i | !ctrl_q.masked) & ctrl_q.shifts_remaining == 0 & (!ctrl_q.valid_data | vfu_ready_i)) begin
                         unique case (ctrl_q.shift_rate)
@@ -614,6 +645,7 @@ module vproc_vregunpack
     unpack_state state_d, state_q;
 
     logic [VPORT_CNT-1:0] active_ops_d, active_ops_q; //Keep track of how many shift regs are active for transition back to ready
+    logic [VPORT_CNT-1:0] active_ops_pipe_in;
     logic                 active_mask_d, active_mask_q; //Keep track if mask register is active for transition back to ready
 
     always_ff @(posedge clk_i) begin
@@ -625,8 +657,8 @@ module vproc_vregunpack
         end else begin
             state_q <= state_d;
             shift_reg_in_valid_q <= shift_reg_in_valid_d;
-            active_ops_q <= active_ops_d;
-            active_mask_q <= active_mask_d;
+            active_ops_q <= (pipe_in_valid_i & pipe_in_ready_o) ? active_ops_pipe_in : active_ops_d;
+            active_mask_q <= (pipe_in_valid_i & pipe_in_ready_o) ? 1'b1 : active_mask_d; //Mask operand active for all operations
         end
     end
 
@@ -646,7 +678,12 @@ module vproc_vregunpack
             SHIFTING: begin
                 pipe_in_ready_o = 1'b0;
                 if ((active_ops_d == '0 & !active_mask_d) & !shift_reg_in_valid_q) begin //Dont transition out of shifting state if loading data in OR until all shift registers (including mask register) are ready
-                    state_d = READY;
+                    if (pipe_in_valid_i) begin //if another instruction is ready to be dispatched, stay in shifting state and accept it
+                         pipe_in_ready_o = 1'b1;
+                         shift_reg_in_valid_d = 1'b1;
+                    end else begin
+                        state_d = READY;
+                    end
                 end
             end
         endcase
@@ -683,7 +720,7 @@ module vproc_vregunpack
     always_comb begin
         metadata_d = metadata_q;
         metadata_d.pend_wr_map = metadata_q.pend_wr_map & (~pend_wr_clear_i);
-        if (state_q == READY) begin
+        if (pipe_in_ready_o & pipe_in_valid_i) begin
             metadata_d.ctrl     = pipe_in_ctrl_i;
             metadata_d.unit     = pipe_in_unit_i;
             metadata_d.eew      = pipe_in_eew_i;
@@ -735,19 +772,19 @@ module vproc_vregunpack
                 //.async_rst_ni,
                 .sync_rst_ni(sync_rst_ni),
 
-                .pipe_in_valid_i(shift_reg_in_valid_q & (metadata_q.ctrl.decode_metadata.operands[i].vreg | metadata_q.ctrl.decode_metadata.operands[i].xreg)),
+                .pipe_in_valid_i(shift_reg_in_valid_d & (metadata_d.ctrl.decode_metadata.operands[i].vreg | metadata_d.ctrl.decode_metadata.operands[i].xreg)),
                 .shift_reg_ready_o(shift_regs_ready[i]),
-                .operand_eew_i(metadata_q.ctrl.decode_metadata.operands[i].sew),
-                .operand_regs_i(metadata_q.ctrl.decode_metadata.operands[i].regs),
-                .repeats_i(metadata_q.ctrl.decode_metadata.operands[i].repeats),
-                .operand_emul_i(metadata_q.ctrl.decode_metadata.dest_emul),
-                .operand_frac_i(metadata_q.ctrl.decode_metadata.operands[i].frac),
-                .operand_vaddr_base_i(metadata_q.ctrl.decode_metadata.operands[i].r.vaddr),
-                .operand_shift_rate_i(metadata_q.ctrl.decode_metadata.operands[i].shift_rate),
-                .operand_sign_i(metadata_q.ctrl.decode_metadata.operands[i].sign), 
+                .operand_eew_i(metadata_d.ctrl.decode_metadata.operands[i].sew),
+                .operand_regs_i(metadata_d.ctrl.decode_metadata.operands[i].regs),
+                .repeats_i(metadata_d.ctrl.decode_metadata.operands[i].repeats),
+                .operand_emul_i(metadata_d.ctrl.decode_metadata.dest_emul),
+                .operand_frac_i(metadata_d.ctrl.decode_metadata.operands[i].frac),
+                .operand_vaddr_base_i(metadata_d.ctrl.decode_metadata.operands[i].r.vaddr),
+                .operand_shift_rate_i(metadata_d.ctrl.decode_metadata.operands[i].shift_rate),
+                .operand_sign_i(metadata_d.ctrl.decode_metadata.operands[i].sign), 
 
-                .use_xval_i(metadata_q.ctrl.decode_metadata.operands[i].xreg),
-                .xval_i(metadata_q.ctrl.decode_metadata.operands[i].r.xval),
+                .use_xval_i(metadata_d.ctrl.decode_metadata.operands[i].xreg),
+                .xval_i(metadata_d.ctrl.decode_metadata.operands[i].r.xval),
 
                 .finished_o(shift_reg_done[i]),
 
@@ -782,17 +819,17 @@ module vproc_vregunpack
         //.async_rst_ni,
         .sync_rst_ni(sync_rst_ni),
 
-        .pipe_in_valid_i(shift_reg_in_valid_q), //Mask shift reg triggered for every instruction
+        .pipe_in_valid_i(shift_reg_in_valid_d), //Mask shift reg triggered for every instruction
         .shift_reg_ready_o(mask_reg_ready),
-        .dest_eew_i(metadata_q.ctrl.decode_metadata.mask_operand.sew),
-        .dest_emul_i(metadata_q.ctrl.decode_metadata.dest_emul),
-        .dest_frac_i(metadata_q.ctrl.decode_metadata.dest_frac),
-        .repeats_i(metadata_q.ctrl.decode_metadata.mask_operand.repeats),
-        .dest_shift_rate_i(metadata_q.ctrl.decode_metadata.mask_operand.shift_rate),
+        .dest_eew_i(metadata_d.ctrl.decode_metadata.mask_operand.sew),
+        .dest_emul_i(metadata_d.ctrl.decode_metadata.dest_emul),
+        .dest_frac_i(metadata_d.ctrl.decode_metadata.dest_frac),
+        .repeats_i(metadata_d.ctrl.decode_metadata.mask_operand.repeats),
+        .dest_shift_rate_i(metadata_d.ctrl.decode_metadata.mask_operand.shift_rate),
 
-        .vl_i(metadata_q.ctrl.vl),
-        .vl_0_i(metadata_q.ctrl.vl_0),
-        .masked_i(metadata_q.ctrl.decode_metadata.masked),
+        .vl_i(metadata_d.ctrl.vl),
+        .vl_0_i(metadata_d.ctrl.vl_0),
+        .masked_i(metadata_d.ctrl.decode_metadata.masked),
 
         .finished_o(mask_done),   //Currently last cycle signalling ignored for shift reg.
 
@@ -840,15 +877,11 @@ module vproc_vregunpack
     end
 
     always_comb begin
-        if (state_q == READY && pipe_in_valid_i) begin
-            for (int i = 0; i < VPORT_CNT; i++) begin
-                active_ops_d[i] = pipe_in_ctrl_i.decode_metadata.operands[i].vreg | pipe_in_ctrl_i.decode_metadata.operands[i].xreg; //Set active ops for all vreg ops
-            end
-            active_mask_d = 1'b1; //mask always active
-        end else begin
-            active_ops_d = shift_reg_done ^ active_ops_q; //as ops finish, mark done.
-            active_mask_d = mask_done ^ active_mask_q;
+        for (int i = 0; i < VPORT_CNT; i++) begin
+            active_ops_pipe_in[i] = pipe_in_ctrl_i.decode_metadata.operands[i].vreg | pipe_in_ctrl_i.decode_metadata.operands[i].xreg; //Set active ops for all vreg ops
         end
+        active_ops_d = shift_reg_done ^ active_ops_q; //as ops finish, mark done.
+        active_mask_d = mask_done ^ active_mask_q;
     end
 
     //output signals
