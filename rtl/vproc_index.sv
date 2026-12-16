@@ -218,11 +218,9 @@ module vproc_index #(
 
           ELEM_VID: begin
             if (all_valid_i) begin
-              counter_d = counter_q + counter_inc;
+              counter_d = last_cycle_i ? '0 : counter_q + counter_inc;
               result_d = vid_mux_result;
               mask_d = pipe_in_mask_i;
-            end else begin
-              counter_d = last_cycle_i ? '0 : counter_q;
             end
           end
 
