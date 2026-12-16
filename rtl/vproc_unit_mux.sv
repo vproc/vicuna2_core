@@ -191,7 +191,7 @@ module vproc_unit_mux import vproc_pkg::*, obi_pkg::*; #(
                     .pipe_in_mask_ready_o      ( unit_mask_in_ready[i]      ),
                     .pipe_in_mask_data_i       ( pipe_in_mask_data_i        ),
                     .pipe_out_valid_o          ( unit_out_valid         [i] ),
-                    .pipe_out_ready_i          ( pipe_out_ready_i           ),
+                    .pipe_out_ready_i          ( unit_out_ready         [i] ),
                     .pipe_out_instr_id_o       ( unit_out_instr_id      [i] ),
                     .pipe_out_eew_o            ( unit_out_eew           [i] ),
                     .pipe_out_vaddr_o          ( unit_out_vaddr         [i] ),
@@ -291,6 +291,7 @@ module vproc_unit_mux import vproc_pkg::*, obi_pkg::*; #(
         end
     end
 
+    logic empty_fifo;
     fifo_v3 #(
         .FALL_THROUGH (1'b0        ),
         .dtype        (op_unit),
@@ -303,7 +304,7 @@ module vproc_unit_mux import vproc_pkg::*, obi_pkg::*; #(
         .push_i     (pipe_in_ctrl_i.first_cycle),
         .data_o     (unit_queue_deq_unit                                    ),
         .pop_i      (|unit_queue_deq_valid),
-        .empty_o    (),
+        .empty_o    ( empty_fifo ),
         .full_o     ()
     );
 
@@ -322,6 +323,7 @@ module vproc_unit_mux import vproc_pkg::*, obi_pkg::*; #(
         pipe_out_pend_clear_cnt_o =          DONT_CARE_ZERO ?             '0  :             'x   ;
         pipe_out_instr_done_o     =          DONT_CARE_ZERO ?             '0  :             'x   ;
         for (int i = 0; i < UNIT_CNT; i++) begin
+            unit_out_ready[i] = empty_fifo;
             if (UNITS[i] & (op_unit'(i) == unit_queue_deq_unit)) begin
                 pipe_out_valid_o          = unit_out_valid         [i];
                 pipe_out_instr_id_o       = unit_out_instr_id      [i];
@@ -335,6 +337,7 @@ module vproc_unit_mux import vproc_pkg::*, obi_pkg::*; #(
                 pipe_out_pend_clear_o     = unit_out_pend_clear    [i];
                 pipe_out_pend_clear_cnt_o = unit_out_pend_clear_cnt[i];
                 pipe_out_instr_done_o     = unit_out_instr_done    [i];
+                unit_out_ready[i]         = pipe_out_ready_i;
             end
         end
     end

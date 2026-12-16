@@ -97,7 +97,7 @@ module vproc_xresult #(
   assign pipe_out_xreg_id_o = state_res_q.xif_id;
   assign pipe_in_ready_o    = '1;
   assign state_res_valid_d  = pipe_in_valid_i;
-  assign state_res_d        = pipe_in_ctrl_i;
+  assign state_res_d        = pipe_in_ctrl_i.first_cycle ? pipe_in_ctrl_i : state_res_q;
 
   logic [31:0] elem1, elem2;
   assign elem1 = pipe_in_op1_i;
@@ -117,7 +117,7 @@ module vproc_xresult #(
   assign pipe_out_freg = pipe_out_xreg_valid_o & state_res_q.mode.elem.freg;
 `endif
 
-  assign pipe_out_valid_o = pipe_out_xreg_valid_o & pipe_out_xreg_ready_i;
+  assign pipe_out_valid_o = pipe_out_xreg_valid_o & pipe_out_xreg_ready_i & pipe_out_ready_i;
   assign pipe_out_ctrl_o  = state_res_q;
 
   logic valid_first_cycle, valid_last_cycle;
@@ -249,7 +249,7 @@ module vproc_xresult #(
         unique case (pipe_in_ctrl_i.mode.elem.op)
 
           ELEM_VFIRST, ELEM_VPOPC, ELEM_XMV: begin
-            pipe_out_xreg_valid_o = 1'b1;
+            pipe_out_xreg_valid_o = pipe_out_ready_i & pipe_out_xreg_ready_i;
           end
 
           default: ;
@@ -294,7 +294,7 @@ module vproc_xresult #(
         unique case (pipe_in_ctrl_i.mode.elem.op)
 
           ELEM_VFIRST, ELEM_VPOPC, ELEM_XMV: begin
-            if (pipe_out_xreg_ready_i) begin
+            if (pipe_out_xreg_ready_i & pipe_out_ready_i) begin
               if (valid_last_cycle_detected) begin
                 elem_state_d = ACCEPTING;
               end else begin
