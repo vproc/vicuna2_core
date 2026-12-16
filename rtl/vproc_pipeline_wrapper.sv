@@ -34,7 +34,6 @@ module vproc_pipeline_wrapper import vproc_pkg::*, obi_pkg::*; #(
         input  DECODER_DATA_T           pipe_in_data_i,
 
         input  logic [31:0]             vreg_pend_wr_i,
-        output logic [31:0]             vreg_pend_rd_o,
         input  logic [31:0]             vreg_pend_rd_i,
 
         input  instr_state [XIF_ID_CNT-1:0] instr_state_i,
@@ -56,6 +55,7 @@ module vproc_pipeline_wrapper import vproc_pkg::*, obi_pkg::*; #(
         output logic [XIF_ID_W-1:0]     vreg_wr_id_o,
 
         input  logic   [31:0]           pend_wr_clear_i,
+        input  logic   [31:0]           pend_rd_clear_i,
 
         output logic                    vreg_wr_clr_o, //deprecated signals
         output logic [1:0]              vreg_wr_clr_cnt_o,

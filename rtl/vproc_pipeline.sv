@@ -55,7 +55,6 @@ module vproc_pipeline import vproc_pkg::*, obi_pkg::*; #(
         input  INIT_STATE_T             pipe_in_state_i,
 
         input  logic [31:0]             vreg_pend_wr_i,
-        output logic [31:0]             vreg_pend_rd_o,
         input  logic [31:0]             vreg_pend_rd_i,
 
         input  instr_state [XIF_ID_CNT-1:0] instr_state_i,
@@ -79,6 +78,7 @@ module vproc_pipeline import vproc_pkg::*, obi_pkg::*; #(
         output logic [XIF_ID_W-1:0]     vreg_wr_id_o,
 
         input  logic   [31:0]           pend_wr_clear_i,
+        input  logic   [31:0]           pend_rd_clear_i,
 
         output logic                    vreg_wr_clr_o, //Deprecated signals
         output logic [1:0]              vreg_wr_clr_cnt_o,
@@ -240,8 +240,6 @@ module vproc_pipeline import vproc_pkg::*, obi_pkg::*; #(
         .pipe_in_op_xval_i          ( metadata_i.op_xval           ),
         .pend_wr_map_i              ( vreg_pend_wr_i               ),
         .pend_wr_clear_i            ( pend_wr_clear_i              ),
-        // .pipe_in_mem_req_valid_i    ( unpack_ctrl.mem_req_valid    ),
-        // .pipe_in_field_counter_i    ( unpack_ctrl.field_counter    ),
         .pipe_out_valid_o           ( unpack_out_valid             ),
         .pipe_out_ready_i           ( unpack_out_ready             ),
         .pipe_out_ctrl_o            ( unpack_out_ctrl              ),
@@ -249,7 +247,6 @@ module vproc_pipeline import vproc_pkg::*, obi_pkg::*; #(
         .pipe_out_mask_data_o       ( unpack_out_mask              ),
         .pipe_out_mask_ready_i      ( unpack_out_mask_ready        ),
         .pipe_out_mask_valid_o      ( unpack_out_mask_valid        ),
-        //.pending_vreg_reads_o       ( unpack_pend_rd             ),
         .stage_valid_any_o          (                              ),
         .ctrl_flags_any_o           ( unpack_ctrl_flags            ),
         .ctrl_flags_all_o           (                              )
@@ -362,6 +359,8 @@ module vproc_pipeline import vproc_pkg::*, obi_pkg::*; #(
 
     //TODO: Define metadata struct between unit mux and regpack
 
+    logic                    pack_wr_req;
+
     vproc_vregpack #(
         .VPORT_W                     ( VREG_W                  ),
         .VADDR_W                     ( 5                       ),
@@ -396,9 +395,9 @@ module vproc_pipeline import vproc_pkg::*, obi_pkg::*; #(
         .pipe_in_pend_clr_i          ( mux_out_pend_clear     ),
         .pipe_in_pend_clr_cnt_i      ( mux_out_pend_clear_cnt ),
         .pipe_in_instr_done_i        ( mux_out_instr_done     ),
-        .vreg_wr_req_o               ( vreg_wr_req_o          ),
+        .vreg_wr_req_o               ( pack_wr_req            ),
         .vreg_wr_gnt_i               ( vreg_wr_gnt_i          ),
-        .vreg_wr_addr_o              ( vreg_wr_addr_o          ),
+        .vreg_wr_addr_o              ( vreg_wr_addr_o         ),
         .vreg_wr_be_o                ( vreg_wr_be_o            ),
         .vreg_wr_data_o              ( vreg_wr_data_o          ),
         .vreg_wr_id_o                ( vreg_wr_id_o            ),
@@ -409,5 +408,37 @@ module vproc_pipeline import vproc_pkg::*, obi_pkg::*; #(
         .instr_done_valid_o          ( instr_done_valid_o      ),
         .instr_done_id_o             ( instr_done_id_o         )
     );
+
+    ////////
+    //Keep track of all pending reads for all instructions in the pipeline to handle WAR hazards
+    ////////
+
+    logic [31:0] pack_instr_pend_rd;
+    fifo_v3_pend_rd #(
+    .FALL_THROUGH (1'b0        ), //Cannot be in fall through mode
+    .dtype        (logic [32-1:0]),
+    .DEPTH        (2 + 3          ) //Depth is the total possible instructions that could be in the pipeline at once.  1 - unpack, 3 VECTOR MULTIPLIER, 1 - pack.  TODO: Parameterize this
+     ) pending_read_queue (
+        .clk_i,
+        .rst_ni     ( sync_rst_ni                       ),
+        .flush_i    (1'b0                               ),
+        .data_i     ( vreg_pend_rd_i                    ),
+        .push_i     ( pipe_in_valid_i & pipe_in_ready_o ),
+        .clr_data_i ( pend_rd_clear_i                   ),
+        .data_o     ( pack_instr_pend_rd                ),  //Output of fifo is always the pending rds remaining for the oldest instruction (in pack or before)
+        .pop_i      ( instr_done_valid_o                ),
+        .empty_o    (                                   ), //if properly sized, these are unnecessary
+        .full_o     (                                   )
+    );
+
+
+    ///////
+    // If a write is attempted on an address marked with a pending read for the instruction currently in PACK, block the req
+    ///////
+
+    //TODO: For multiple write ports, will need to parameterize this
+    assign vreg_wr_req_o = pack_wr_req & !pack_instr_pend_rd[vreg_wr_addr_o];
+
+
 
 endmodule

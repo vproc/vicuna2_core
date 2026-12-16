@@ -147,6 +147,7 @@ set(VICUNA_SOURCE   ${DESIGN_RTL_DIR_VICUNA}/vproc_pkg.sv                       
                     ${DESIGN_RTL_DIR_VICUNA}/vproc_redminmax.sv
                     ${DESIGN_RTL_DIR_VICUNA}/vproc_gather.sv
                     ${DESIGN_RTL_DIR_VICUNA}/vproc_pending_wr.sv
+                    ${DESIGN_RTL_DIR_VICUNA}/vproc_pending_rd.sv
                     ${DESIGN_RTL_DIR_VICUNA}/vproc_pipeline.sv
                     ${DESIGN_RTL_DIR_VICUNA}/vproc_pipeline_wrapper.sv
                     ${DESIGN_RTL_DIR_VICUNA}/vproc_queue.sv
@@ -158,6 +159,7 @@ set(VICUNA_SOURCE   ${DESIGN_RTL_DIR_VICUNA}/vproc_pkg.sv                       
                     ${DESIGN_RTL_DIR_VICUNA}/vproc_vregfile.sv
                     ${DESIGN_RTL_DIR_VICUNA}/vproc_vreg_wr_mux.sv
                     ${DESIGN_RTL_DIR_COMMON}/src/fifo_v3.sv
+                    ${DESIGN_RTL_DIR_VICUNA}/fifo_v3_pend_rd.sv
                     ${DESIGN_RTL_DIR_VICUNA}/custom_vfu/vproc_custom_vfu.sv
                     ${DESIGN_RTL_DIR_VICUNA}/custom_vfu/vproc_custom_decoder.sv
                     )

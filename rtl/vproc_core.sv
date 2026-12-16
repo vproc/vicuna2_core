@@ -580,6 +580,23 @@ module vproc_core import vproc_pkg::*, obi_pkg::*; #(
         .pending_wr_o   ( pending_wr_disp               )
     );
 
+
+    logic [31:0] pending_rd_disp;
+    logic [31:0] regfile_clear_rd;
+    vproc_pending_rd #(
+        .DONT_CARE_ZERO ( DONT_CARE_ZERO          )
+    ) queue_pending_rd (
+        .clk_i          (clk_i),
+        .sync_rst_ni    (rst_ni),
+
+        .operands_i     ( pipeline_disp_data.decode_metadata.operands ),
+        .valid_disp_i   ( pop_pipeline_disp ),
+
+        .regfile_rd_i   ( regfile_clear_rd ),
+
+        .pending_rd_o   ( pending_rd_disp )
+    );
+
     ///////////////////////////////////////////////////////////////////////////
     // DISPATCHER
 
@@ -678,20 +695,24 @@ module vproc_core import vproc_pkg::*, obi_pkg::*; #(
             end
         //end
     //endgenerate
-
+    logic [VPORT_RD_CNT-1:0][31:0] regfile_clear_rd_all_ports;
     generate
         for (genvar port = 0; port < VPORT_RD_CNT; port++) begin 
             always_comb begin
                 vregfile_rd_addr[port] = '0;
+                regfile_clear_rd_all_ports[port] = '0;
                 for (int pipe = 0; pipe < PIPE_CNT; pipe ++) begin
                     vreg_rd_data[pipe][port] = vregfile_rd_data[port];
                     if (|(arb_rd_gnt_o[pipe] & (1 << port))) begin
                         vregfile_rd_addr[port] = vreg_rd_addr[pipe][port];
+                        regfile_clear_rd_all_ports[port][vreg_rd_addr[pipe][port]] = 1'b1; //TODO: AND LAST READ FOR INSTRUCTION
                     end
                 end
             end
         end
     endgenerate
+
+    assign regfile_clear_rd = regfile_clear_rd_all_ports[0] | regfile_clear_rd_all_ports[1] | regfile_clear_rd_all_ports[2]; //TODO: Parameterize this for more than 3 ports
 
     ////////////////////
     // CSR Unit
@@ -854,6 +875,8 @@ module vproc_core import vproc_pkg::*, obi_pkg::*; #(
                 .vreg_rd_gnt_i            ( vreg_rd_gnt[i]             ),
                 .vreg_rd_req_o            ( vreg_rd_req[i]             ),
                 .vreg_rd_id_o             ( vreg_rd_id[i]              ),
+                .vreg_pend_rd_i           ( pending_rd_disp            ),
+                .pend_rd_clear_i          ( regfile_clear_rd           ),
                 .vreg_wr_req_o            ( vreg_wr_req  [i]           ),
                 .vreg_wr_gnt_i            ( vreg_wr_gnt  [i]           ),
                 .vreg_wr_addr_o           ( pipe_vreg_wr_addr   [i]    ),
