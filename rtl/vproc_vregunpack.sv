@@ -258,12 +258,12 @@ module vreg_shift_register
                                     unique case (ctrl_q.eew)  //Destination SEW is passed here, so SEW8 is not possible
                                         VSEW_32: begin
                                             for (integer i = 0; i < PIPE_OP_W/32; i++) begin
-                                                vfu_data_o[32*i +: 32] = {{(16){ctrl_d.sign & shift_reg_q[16*i + 15]}}, shift_reg_q[16 * i +: 16]};
+                                                vfu_data_o[32*i +: 32] = {{(16){ctrl_q.sign & shift_reg_q[16*i + 15]}}, shift_reg_q[16 * i +: 16]};
                                             end
                                         end
                                         VSEW_16:  begin
                                             for (integer i = 0; i < PIPE_OP_W/16; i++) begin
-                                                vfu_data_o[16*i +: 16] = {{(8){ctrl_d.sign & shift_reg_q[8*i + 7]}}, shift_reg_q[8 * i +: 8]};
+                                                vfu_data_o[16*i +: 16] = {{(8){ctrl_q.sign & shift_reg_q[8*i + 7]}}, shift_reg_q[8 * i +: 8]};
                                             end
                                         end
                                         default; //TODO: Why are these default cases necessary
@@ -273,7 +273,7 @@ module vreg_shift_register
                                     unique case (ctrl_q.eew)  //Destination SEW is passed here, so SEW8 and SEW16 is not possible
                                         VSEW_32: begin
                                             for (integer i = 0; i < PIPE_OP_W/32; i++) begin
-                                                vfu_data_o[32*i +: 32] = {{(24){ctrl_d.sign & shift_reg_q[8*i + 7]}}, shift_reg_q[8 * i +: 8]};
+                                                vfu_data_o[32*i +: 32] = {{(24){ctrl_q.sign & shift_reg_q[8*i + 7]}}, shift_reg_q[8 * i +: 8]};
                                             end
                                         end
                                         default; //TODO: Why are these default cases necessary
