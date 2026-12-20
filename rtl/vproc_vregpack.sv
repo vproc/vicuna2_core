@@ -244,7 +244,7 @@ module vproc_vregpack #(
                 // the higher parts are filled with 1s, depending on the MUL index, since in that
                 // case these parts cannot be written individually.
                 always_comb begin
-                    res_buffer_next[i] = pipe_in_res_flags_i[i].first_cycle ? DONT_CARE_ZERO ? '0 : 'x : res_buffer[i];
+                    res_buffer_next[i] = pipe_in_res_flags_i[i].first_cycle ? '1 : res_buffer[i];
                     unique case (pipe_in_eew_i)
                         VSEW_8: begin
                             res_buffer_next[i][(VPORT_W/8)*pipe_in_res_flags_i[i].mul_idx +: VPORT_W/8] = {
@@ -255,7 +255,7 @@ module vproc_vregpack #(
                         VSEW_16: begin
                             res_buffer_next[i][(VPORT_W/16)*pipe_in_res_flags_i[i].mul_idx +: VPORT_W/16] = {
                                 res_elem[RES_W[i]/2-1:0],
-                                res_buffer[i][(VPORT_W/32)*(pipe_in_res_flags_i[i].mul_idx+1)-1 -: VPORT_W/16-RES_W[i]/2]
+                                res_buffer[i][(VPORT_W/16)*(pipe_in_res_flags_i[i].mul_idx+1)-1 -: VPORT_W/16-RES_W[i]/2]
                             };
                         end
                         VSEW_32: begin
